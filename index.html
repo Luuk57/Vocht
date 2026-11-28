@@ -1,0 +1,1697 @@
+```html
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <meta name="theme-color" content="#0284c7">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Vocht Monitor">
+    <title>Vocht Monitor — Vochtintake & Limiet Tracker</title>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                    colors: {
+                        medical: {
+                            50: '#f0f9ff',
+                            100: '#e0f2fe',
+                            500: '#0ea5e9',
+                            600: '#0284c7',
+                            700: '#0369a1',
+                            900: '#0c4a6e',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Chart.js + Annotation Plugin voor limietslijn -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+
+    <!-- SheetJS (xlsx) voor Excel export -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+    <!-- jsPDF & jsPDF-AutoTable voor PDF export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
+    <style>
+        /* Subtiele custom scrollbar & animaties */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        @keyframes pulse-border {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); }
+            50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+        }
+        .alert-pulse-red {
+            animation: pulse-border 2s infinite;
+        }
+        input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+        input[type="date"]::-webkit-calendar-picker-indicator {
+            cursor: pointer;
+            opacity: 0.7;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col selection:bg-sky-200 selection:text-sky-900">
+
+    <!-- Toast / Meldingen Container (vervangt alert/confirm) -->
+    <div id="toast-container" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Custom Bevestigingsmodal (i.p.v. confirm()) -->
+    <div id="confirm-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-200 transform transition-all">
+            <h3 id="confirm-title" class="text-lg font-bold text-slate-900 mb-2">Bevestigen</h3>
+            <p id="confirm-message" class="text-sm text-slate-600 mb-6">Weet u zeker dat u deze actie wilt uitvoeren?</p>
+            <div class="flex justify-end gap-3">
+                <button id="confirm-cancel" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">
+                    Annuleren
+                </button>
+                <button id="confirm-ok" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 transition shadow-sm">
+                    Bevestigen
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Navigatiebalk -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <!-- Logo & Titel -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center text-white shadow-md shadow-sky-500/20">
+                    <!-- Waterdruppel SVG icoon -->
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900">Vocht Monitor</h1>
+                        <span id="offline-badge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">Offline</span>
+                    </div>
+                    <p class="text-xs text-slate-500 hidden sm:block">Nauwkeurige vochtbalans &amp; limietbewaking</p>
+                </div>
+            </div>
+
+            <!-- Rechts: Daglimiet instelling, Audio test & PWA Install -->
+            <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
+                <!-- Snel daglimiet instellen -->
+                <div class="flex items-center bg-slate-100 rounded-xl px-3 py-1.5 border border-slate-200">
+                    <label for="daily-limit-input" class="text-xs font-semibold text-slate-600 mr-2 whitespace-nowrap">Daglimiet:</label>
+                    <input type="number" id="daily-limit-input" min="100" max="10000" step="50" value="1500"
+                        class="w-20 bg-white text-slate-900 font-bold text-sm rounded-lg px-2 py-1 border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 text-right">
+                    <span class="text-xs font-semibold text-slate-500 ml-1.5">ml</span>
+                </div>
+
+                <!-- Audio Test Knop -->
+                <button id="test-audio-btn" title="Test 100% limiet alarmsignaal"
+                    class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition flex items-center gap-1.5 text-xs font-semibold">
+                    <svg class="w-4 h-4 text-sky-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path>
+                    </svg>
+                    <span class="hidden md:inline">Test Geluid</span>
+                </button>
+
+                <!-- PWA Installeer Knop (verschijnt als browser installatie ondersteunt) -->
+                <button id="pwa-install-btn" class="hidden px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                    </svg>
+                    <span>Installeer App</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Hoofdinhoud -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+        <!-- Visuele Waarschuwingsbanner (75% Oranje / 100% Rood) -->
+        <div id="limit-alert-banner" class="hidden rounded-2xl p-4 border transition-all duration-300 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5">
+                <div id="alert-icon-wrapper" class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0">
+                    <!-- Icon via JS -->
+                </div>
+                <div>
+                    <h2 id="alert-title" class="font-bold text-sm sm:text-base">Waarschuwing</h2>
+                    <p id="alert-desc" class="text-xs sm:text-sm opacity-90">Statusbericht</p>
+                </div>
+            </div>
+            <button id="replay-alarm-btn" class="hidden shrink-0 px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold transition flex items-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path>
+                </svg>
+                <span>Geluid</span>
+            </button>
+        </div>
+
+        <!-- Rij 1: Statuskaart (Voortgang) + Snelle Invoerkaart -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- Linker kolom (5 cols): Dagstatus & Voortgang -->
+            <section class="lg:col-span-5 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between mb-4">
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Geselecteerde Dag</span>
+                            <div class="flex items-center gap-2 mt-0.5">
+                                <input type="date" id="view-date-picker" class="text-base font-bold text-slate-900 bg-transparent border-b border-dashed border-slate-300 focus:border-sky-500 focus:outline-none pb-0.5">
+                                <button id="jump-today-btn" class="text-xs font-semibold text-sky-600 hover:text-sky-700 bg-sky-50 hover:bg-sky-100 px-2.5 py-1 rounded-lg transition">
+                                    Vandaag
+                                </button>
+                            </div>
+                        </div>
+                        <div id="status-pill" class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                            0% bereikt
+                        </div>
+                    </div>
+
+                    <!-- Grote cijfers -->
+                    <div class="my-6">
+                        <div class="flex items-baseline gap-2">
+                            <span id="consumed-amount" class="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-900">0</span>
+                            <span class="text-lg font-semibold text-slate-400">/ <span id="limit-display">1500</span> ml</span>
+                        </div>
+                        <p id="remaining-text" class="text-sm font-medium text-slate-600 mt-2">
+                            Nog <span class="font-bold text-emerald-600">1500 ml</span> resterend tot uw daglimiet.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Voortgangsbalk -->
+                <div>
+                    <div class="flex justify-between text-xs font-semibold text-slate-500 mb-1.5">
+                        <span>0%</span>
+                        <span class="text-amber-600">75% let op</span>
+                        <span class="text-rose-600">100% limiet</span>
+                    </div>
+                    <div class="w-full h-5 bg-slate-100 rounded-full overflow-hidden p-0.5 border border-slate-200 relative">
+                        <!-- 75% marker -->
+                        <div class="absolute top-0 bottom-0 left-[75%] w-0.5 bg-amber-400/70 z-10" title="75% waarschuwingsgrens"></div>
+                        <div id="progress-bar-fill" class="h-full rounded-full bg-emerald-500 transition-all duration-500 ease-out" style="width: 0%"></div>
+                    </div>
+                    <div class="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                        <span>Aantal innames op deze dag:</span>
+                        <span id="entry-count-badge" class="font-bold text-slate-800 bg-slate-100 px-2.5 py-1 rounded-lg">0 keer</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Rechter kolom (7 cols): Invoer & Snelkeuzes -->
+            <section class="lg:col-span-7 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span>
+                            Vochtinname registreren
+                        </h2>
+                        <!-- Tijdstip selector -->
+                        <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+                            <label for="intake-datetime" class="text-xs font-semibold text-slate-500">Tijdstip:</label>
+                            <input type="datetime-local" id="intake-datetime" class="text-xs sm:text-sm font-semibold text-slate-800 bg-transparent focus:outline-none">
+                            <button id="reset-now-btn" title="Zet op huidige tijd" class="text-xs font-bold text-sky-600 hover:text-sky-800 px-1.5 py-0.5 rounded bg-sky-100/70 hover:bg-sky-100 transition">
+                                Nu
+                            </button>
+                        </div>
+                    </div>
+
+                    <p class="text-xs text-slate-500 mb-3">Kies een standaardhoeveelheid om direct op te slaan op het gekozen tijdstip:</p>
+
+                    <!-- Snelkeuze knoppen: 50, 100, 130, 150, 200, 330 ml -->
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-5">
+                        <button data-ml="50" class="quick-add-btn group relative bg-sky-50/70 hover:bg-sky-600 border border-sky-200 hover:border-sky-600 rounded-2xl p-3.5 transition-all duration-150 flex flex-col items-center justify-center shadow-sm active:scale-95">
+                            <span class="text-xl sm:text-2xl font-extrabold text-sky-900 group-hover:text-white transition">50 <span class="text-sm font-semibold">ml</span></span>
+                            <span class="text-[11px] font-medium text-sky-600 group-hover:text-sky-100 mt-0.5">Slokje / Medicatie</span>
+                        </button>
+
+                        <button data-ml="100" class="quick-add-btn group relative bg-sky-50/70 hover:bg-sky-600 border border-sky-200 hover:border-sky-600 rounded-2xl p-3.5 transition-all duration-150 flex flex-col items-center justify-center shadow-sm active:scale-95">
+                            <span class="text-xl sm:text-2xl font-extrabold text-sky-900 group-hover:text-white transition">100 <span class="text-sm font-semibold">ml</span></span>
+                            <span class="text-[11px] font-medium text-sky-600 group-hover:text-sky-100 mt-0.5">Klein glaasje</span>
+                        </button>
+
+                        <button data-ml="130" class="quick-add-btn group relative bg-sky-50/70 hover:bg-sky-600 border border-sky-200 hover:border-sky-600 rounded-2xl p-3.5 transition-all duration-150 flex flex-col items-center justify-center shadow-sm active:scale-95">
+                            <span class="text-xl sm:text-2xl font-extrabold text-sky-900 group-hover:text-white transition">130 <span class="text-sm font-semibold">ml</span></span>
+                            <span class="text-[11px] font-medium text-sky-600 group-hover:text-sky-100 mt-0.5">Koffiekopje</span>
+                        </button>
+
+                        <button data-ml="150" class="quick-add-btn group relative bg-sky-50/70 hover:bg-sky-600 border border-sky-200 hover:border-sky-600 rounded-2xl p-3.5 transition-all duration-150 flex flex-col items-center justify-center shadow-sm active:scale-95">
+                            <span class="text-xl sm:text-2xl font-extrabold text-sky-900 group-hover:text-white transition">150 <span class="text-sm font-semibold">ml</span></span>
+                            <span class="text-[11px] font-medium text-sky-600 group-hover:text-sky-100 mt-0.5">Standaard kop</span>
+                        </button>
+
+                        <button data-ml="200" class="quick-add-btn group relative bg-sky-50/70 hover:bg-sky-600 border border-sky-200 hover:border-sky-600 rounded-2xl p-3.5 transition-all duration-150 flex flex-col items-center justify-center shadow-sm active:scale-95">
+                            <span class="text-xl sm:text-2xl font-extrabold text-sky-900 group-hover:text-white transition">200 <span class="text-sm font-semibold">ml</span></span>
+                            <span class="text-[11px] font-medium text-sky-600 group-hover:text-sky-100 mt-0.5">Drinkglas / Mok</span>
+                        </button>
+
+                        <button data-ml="330" class="quick-add-btn group relative bg-sky-50/70 hover:bg-sky-600 border border-sky-200 hover:border-sky-600 rounded-2xl p-3.5 transition-all duration-150 flex flex-col items-center justify-center shadow-sm active:scale-95">
+                            <span class="text-xl sm:text-2xl font-extrabold text-sky-900 group-hover:text-white transition">330 <span class="text-sm font-semibold">ml</span></span>
+                            <span class="text-[11px] font-medium text-sky-600 group-hover:text-sky-100 mt-0.5">Blikje / Flesje</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Custom hoeveelheid invoer -->
+                <form id="custom-amount-form" class="pt-4 border-t border-slate-100 flex flex-col sm:flex-row gap-3">
+                    <div class="relative flex-1">
+                        <label for="custom-ml-input" class="sr-only">Aangepaste hoeveelheid in ml</label>
+                        <input type="number" id="custom-ml-input" min="1" max="5000" step="1" placeholder="Custom hoeveelheid (bijv. 250)..." required
+                            class="w-full pl-4 pr-12 py-3 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 font-semibold text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                        <span class="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">ml</span>
+                    </div>
+                    <button type="submit" class="px-6 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm transition shadow-sm flex items-center justify-center gap-2 shrink-0 active:scale-95">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"></path>
+                        </svg>
+                        <span>Toevoegen</span>
+                    </button>
+                </form>
+            </section>
+        </div>
+
+        <!-- Rij 2: 24-Uurs Verbruik Grafiek & Geregistreerde Innames Lijst -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- 24-Uurs Verbruik Grafiek (7 cols) -->
+            <section class="lg:col-span-7 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900">Verbruik in 24 uur</h2>
+                        <p class="text-xs text-slate-500">Verdeling per uur (00:00 – 23:00) voor <span id="hourly-chart-date-label" class="font-semibold text-slate-700">vandaag</span></p>
+                    </div>
+                    <div class="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+                        <button id="mode-selected-day" class="px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition">Geselecteerde dag</button>
+                        <button id="mode-rolling-24h" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">Afgelopen 24u</button>
+                    </div>
+                </div>
+                <div class="relative w-full h-64 sm:h-72 flex-1">
+                    <canvas id="hourlyChart"></canvas>
+                </div>
+            </section>
+
+            <!-- Lijst van geregistreerde innames (5 cols) -->
+            <section class="lg:col-span-5 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900">Geregistreerde innames</h2>
+                        <p class="text-xs text-slate-500">Alleen tijdstip en hoeveelheid</p>
+                    </div>
+                    <span id="log-total-pill" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-100">0 ml</span>
+                </div>
+
+                <div id="intake-list-container" class="flex-1 overflow-y-auto max-h-72 pr-1 space-y-2">
+                    <!-- Dynamisch gevuld via JS -->
+                </div>
+            </section>
+        </div>
+
+        <!-- Rij 3: Week & Maand Grafiek -->
+        <section class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900">Historisch Overzicht &amp; Limietvergelijking</h2>
+                    <p class="text-xs text-slate-500">Dagtotalen afgezet tegen uw daglimiet (<span id="history-limit-label" class="font-semibold text-slate-700">1500 ml</span>)</p>
+                </div>
+                <div class="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+                    <button id="tab-week" class="px-4 py-2 rounded-lg bg-white text-slate-900 shadow-sm transition">Laatste Week (7 dagen)</button>
+                    <button id="tab-month" class="px-4 py-2 rounded-lg text-slate-600 hover:text-slate-900 transition">Laatste Maand (30 dagen)</button>
+                </div>
+            </div>
+            <div class="relative w-full h-72 sm:h-80">
+                <canvas id="historyChart"></canvas>
+            </div>
+        </section>
+
+        <!-- Rij 4: Exporteren (PDF & Excel) + Demo Data Beheer -->
+        <section class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
+                <!-- Periode kiezer & Export knoppen -->
+                <div class="lg:col-span-8 space-y-4">
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900">Rapportage &amp; Exporteren</h2>
+                        <p class="text-xs text-slate-500">Selecteer een periode om uw vochtintake te exporteren voor uzelf of uw zorgverlener.</p>
+                    </div>
+
+                    <div class="flex flex-wrap items-end gap-3">
+                        <div>
+                            <label for="export-start-date" class="block text-xs font-semibold text-slate-600 mb-1">Vanaf datum</label>
+                            <input type="date" id="export-start-date" class="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                        </div>
+                        <div>
+                            <label for="export-end-date" class="block text-xs font-semibold text-slate-600 mb-1">Tot en met datum</label>
+                            <input type="date" id="export-end-date" class="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                        </div>
+
+                        <div class="flex flex-wrap gap-2.5 pt-2 sm:pt-0">
+                            <button id="export-excel-btn" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2 active:scale-95">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                                </svg>
+                                <span>Exporteer naar Excel (.xlsx)</span>
+                            </button>
+
+                            <button id="export-pdf-btn" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2 active:scale-95">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+                                </svg>
+                                <span>Exporteer naar PDF (.pdf)</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Demo Data & Gegevensbeheer -->
+                <div class="lg:col-span-4 lg:border-l lg:border-slate-200 lg:pl-6 flex flex-col justify-between space-y-3">
+                    <div>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Test &amp; Gegevensbeheer</h3>
+                        <p class="text-xs text-slate-500 mt-1">Vul 30 dagen aan realistische testdata om grafieken en exports direct te bekijken.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button id="load-demo-btn" class="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold transition">
+                            Laad Demo Data
+                        </button>
+                        <button id="clear-data-btn" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-xs font-semibold transition">
+                            Alles Wissen
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Rij 5: Overzetten naar tablet of andere telefoon (Sync / Back-up) -->
+        <section class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm space-y-6">
+            <div class="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+                <div class="flex items-start gap-3.5">
+                    <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center shrink-0 mt-0.5">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900">Overzetten naar tablet of telefoon</h2>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Zet uw volledige historie en ingestelde daglimiet eenvoudig over naar een ander apparaat (iOS, Android, tablet of pc).</p>
+                    </div>
+                </div>
+                <span id="backup-stats-badge" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200">
+                    0 metingen klaar voor back-up
+                </span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Linker kolom (6 cols): Exporteren / Versturen vanaf dit apparaat -->
+                <div class="lg:col-span-6 bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 flex flex-col justify-between space-y-5">
+                    <div class="space-y-4">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">1</span>
+                            <h3 class="text-sm font-bold text-slate-900">Versturen vanaf dit apparaat</h3>
+                        </div>
+
+                        <!-- Methode 1: Direct delen & JSON Download -->
+                        <div class="space-y-2.5">
+                            <p class="text-xs text-slate-600">Deel een back-upbestand direct via WhatsApp, AirDrop, Nearby Share of e-mail, of sla het bestand op:</p>
+                            <div class="flex flex-col sm:flex-row gap-2.5">
+                                <button id="share-device-btn" class="flex-1 px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 active:scale-95">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path>
+                                    </svg>
+                                    <span>Deel naar ander apparaat</span>
+                                </button>
+
+                                <button id="download-json-btn" class="px-4 py-3 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 active:scale-95">
+                                    <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                                    </svg>
+                                    <span>Download back-upbestand (.json)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Methode 2: Kopieer overzetcode -->
+                        <div class="pt-3 border-t border-slate-200/80 space-y-2.5">
+                            <p class="text-xs text-slate-600">Of kopieer een compacte overzetcode om snel in een berichtje naar uw tablet of telefoon te plakken:</p>
+                            <button id="copy-transfer-code-btn" class="w-full px-4 py-2.5 rounded-xl bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 active:scale-95">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"></path>
+                                </svg>
+                                <span>Kopieer overzetcode</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <p class="text-[11px] text-slate-400">Inclusief alle datums, tijdstippen, hoeveelheden en uw daglimiet van <span id="backup-limit-preview" class="font-semibold text-slate-600">1500 ml</span>.</p>
+                </div>
+
+                <!-- Rechter kolom (6 cols): Importeren op dit apparaat (Tablet / Nieuwe telefoon) -->
+                <div class="lg:col-span-6 bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/80 flex flex-col justify-between space-y-4">
+                    <div class="space-y-4">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">2</span>
+                            <h3 class="text-sm font-bold text-slate-900">Ontvangen / Importeren op dit apparaat</h3>
+                        </div>
+
+                        <!-- Import modus keuze -->
+                        <div class="space-y-1.5">
+                            <label class="block text-xs font-semibold text-slate-700">Hoe wilt u de gegevens inladen?</label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <label class="cursor-pointer flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50/40 transition">
+                                    <input type="radio" name="import-mode" value="merge" checked class="mt-0.5 text-emerald-600 focus:ring-emerald-500">
+                                    <div>
+                                        <span class="block text-xs font-bold text-slate-900">Samenvoegen</span>
+                                        <span class="block text-[11px] text-slate-500">Voegt alleen nieuwe metingen toe (dubbele worden voorkomen).</span>
+                                    </div>
+                                </label>
+                                <label class="cursor-pointer flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 has-[:checked]:border-rose-500 has-[:checked]:bg-rose-50/40 transition">
+                                    <input type="radio" name="import-mode" value="overwrite" class="mt-0.5 text-rose-600 focus:ring-rose-500">
+                                    <div>
+                                        <span class="block text-xs font-bold text-slate-900">Alles overschrijven</span>
+                                        <span class="block text-[11px] text-slate-500">Vervangt alle huidige metingen en daglimiet volledig.</span>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Optie A: JSON bestand uploaden -->
+                        <div class="space-y-1.5">
+                            <label for="import-json-file" class="block text-xs font-semibold text-slate-700">Optie A: Kies een .json back-upbestand</label>
+                            <input type="file" id="import-json-file" accept=".json,application/json"
+                                class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-900 file:text-white hover:file:bg-slate-800 file:cursor-pointer bg-white border border-slate-300 rounded-xl p-1.5">
+                        </div>
+
+                        <!-- Optie B: Overzetcode plakken -->
+                        <div class="space-y-2 pt-2 border-t border-slate-200/80">
+                            <label for="import-code-input" class="block text-xs font-semibold text-slate-700">Optie B: Of plak hier uw overzetcode</label>
+                            <div class="flex flex-col sm:flex-row gap-2">
+                                <input type="text" id="import-code-input" placeholder="Plak overzetcode (VM1:...) hier..."
+                                    class="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                                <button id="import-code-btn" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition shrink-0 active:scale-95">
+                                    Code Importeren
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 text-center text-xs text-slate-400">
+        Vocht Monitor PWA • Gegevens worden veilig en lokaal op uw eigen apparaat opgeslagen.
+    </footer>
+
+    <!-- Applicatie Logica & PWA Setup -->
+    <script>
+        /**
+         * ============================================================================
+         * 1. PWA CONFIGURATIE (Dynamisch Web App Manifest & Inline Service Worker)
+         * ============================================================================
+         */
+        (function initPWA() {
+            try {
+                // SVG App Icoon als Data URI
+                const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0284c7"/><path d="M256 96c-64 88-128 156-128 224a128 128 0 00256 0c0-68-64-136-128-224z" fill="#ffffff"/></svg>`;
+                const iconUrl = 'data:image/svg+xml;base64,' + btoa(svgIcon);
+
+                // Dynamisch Web App Manifest
+                const manifest = {
+                    name: 'Vocht Monitor — Vochtintake & Limiet Tracker',
+                    short_name: 'Vocht Monitor',
+                    description: 'Houd eenvoudig uw dagelijkse vochtintake bij met limietwaarschuwingen, 24-uurs grafieken en Excel/PDF export.',
+                    start_url: location.href,
+                    display: 'standalone',
+                    background_color: '#f8fafc',
+                    theme_color: '#0284c7',
+                    orientation: 'any',
+                    icons: [
+                        { src: iconUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+                        { src: iconUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+                const manifestURL = URL.createObjectURL(manifestBlob);
+                const linkEl = document.createElement('link');
+                linkEl.rel = 'manifest';
+                linkEl.href = manifestURL;
+                document.head.appendChild(linkEl);
+
+                // Apple Touch Icon instellen
+                const appleIcon = document.createElement('link');
+                appleIcon.rel = 'apple-touch-icon';
+                appleIcon.href = iconUrl;
+                document.head.appendChild(appleIcon);
+
+                // Inline Service Worker voor offline caching via Blob URL
+                if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+                    const swCode = `
+                        const CACHE_NAME = 'vocht-monitor-v1';
+                        self.addEventListener('install', (event) => {
+                            self.skipWaiting();
+                        });
+                        self.addEventListener('activate', (event) => {
+                            event.waitUntil(clients.claim());
+                        });
+                        self.addEventListener('fetch', (event) => {
+                            if (event.request.method !== 'GET') return;
+                            event.respondWith(
+                                fetch(event.request)
+                                    .then((response) => {
+                                        const resClone = response.clone();
+                                        caches.open(CACHE_NAME).then((cache) => {
+                                            cache.put(event.request, resClone).catch(() => {});
+                                        });
+                                        return response;
+                                    })
+                                    .catch(() => caches.match(event.request))
+                            );
+                        });
+                    `;
+                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                    const swUrl = URL.createObjectURL(swBlob);
+                    navigator.serviceWorker.register(swUrl).catch(() => {
+                        // Stille fallback in sandboxed omgevingen waar blob SW beperkt is
+                    });
+                }
+            } catch (err) {
+                console.warn('PWA initialisatie melding:', err);
+            }
+        })();
+
+        // PWA Install Prompt afvangen
+        let deferredPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            const installBtn = document.getElementById('pwa-install-btn');
+            if (installBtn) installBtn.classList.remove('hidden');
+        });
+
+        document.getElementById('pwa-install-btn').addEventListener('click', async () => {
+            if (!deferredPrompt) return;
+            deferredPrompt.prompt();
+            const { outcome } = await deferredPrompt.userChoice;
+            if (outcome === 'accepted') {
+                document.getElementById('pwa-install-btn').classList.add('hidden');
+            }
+            deferredPrompt = null;
+        });
+
+        // Online / Offline status indicator
+        function updateOnlineStatus() {
+            const badge = document.getElementById('offline-badge');
+            if (!navigator.onLine) {
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+        window.addEventListener('online', updateOnlineStatus);
+        window.addEventListener('offline', updateOnlineStatus);
+        updateOnlineStatus();
+
+        /**
+         * ============================================================================
+         * 2. AUDIO ENGINE (Web Audio API — Geen externe geluidsbestanden nodig)
+         * ============================================================================
+         */
+        function playLimitAlarmSound() {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+
+                // Speel een helder, medisch drietonig waarschuwingssignaal (A5 -> C#6 -> E6, herhaald)
+                const notes = [
+                    { freq: 880, start: 0.0, duration: 0.16 },
+                    { freq: 1108.73, start: 0.19, duration: 0.16 },
+                    { freq: 1318.51, start: 0.38, duration: 0.28 },
+                    { freq: 880, start: 0.78, duration: 0.16 },
+                    { freq: 1108.73, start: 0.97, duration: 0.16 },
+                    { freq: 1318.51, start: 1.16, duration: 0.35 }
+                ];
+
+                notes.forEach(note => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(note.freq, ctx.currentTime + note.start);
+
+                    gain.gain.setValueAtTime(0.001, ctx.currentTime + note.start);
+                    gain.gain.exponentialRampToValueAtTime(0.28, ctx.currentTime + note.start + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + note.start + note.duration);
+
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+
+                    osc.start(ctx.currentTime + note.start);
+                    osc.stop(ctx.currentTime + note.start + note.duration + 0.02);
+                });
+            } catch (e) {
+                console.warn('Audio kon niet worden afgespeeld:', e);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 3. STATE MANAGEMENT & LOCALSTORAGE
+         * ============================================================================
+         */
+        const STORAGE_KEYS = {
+            ENTRIES: 'vocht_monitor_entries_v1',
+            LIMIT: 'vocht_monitor_limit_v1'
+        };
+
+        let state = {
+            entries: [], // { id: string, timestamp: string (ISO / YYYY-MM-DDTHH:mm), amount: number }
+            dailyLimit: 1500,
+            selectedDate: '', // YYYY-MM-DD
+            hourlyMode: 'selected', // 'selected' | 'rolling24'
+            historyTab: 'week' // 'week' | 'month'
+        };
+
+        let hourlyChartInstance = null;
+        let historyChartInstance = null;
+
+        // Hulpfuncties voor datum/tijd (lokale tijdzone)
+        function toLocalDateString(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function toLocalDateTimeInputString(dateObj) {
+            const datePart = toLocalDateString(dateObj);
+            const h = String(dateObj.getHours()).padStart(2, '0');
+            const min = String(dateObj.getMinutes()).padStart(2, '0');
+            return `${datePart}T${h}:${min}`;
+        }
+
+        function formatDutchDate(dateStr) {
+            const [y, m, d] = dateStr.split('-');
+            return `${d}-${m}-${y}`;
+        }
+
+        function loadState() {
+            try {
+                const savedEntries = localStorage.getItem(STORAGE_KEYS.ENTRIES);
+                const savedLimit = localStorage.getItem(STORAGE_KEYS.LIMIT);
+                if (savedEntries) {
+                    state.entries = JSON.parse(savedEntries);
+                }
+                if (savedLimit && !isNaN(Number(savedLimit))) {
+                    state.dailyLimit = Math.max(100, Number(savedLimit));
+                }
+            } catch (e) {
+                console.error('Fout bij laden uit localStorage:', e);
+            }
+
+            const now = new Date();
+            state.selectedDate = toLocalDateString(now);
+            document.getElementById('daily-limit-input').value = state.dailyLimit;
+            document.getElementById('view-date-picker').value = state.selectedDate;
+            document.getElementById('intake-datetime').value = toLocalDateTimeInputString(now);
+
+            // Export periode standaard op laatste 7 dagen zetten
+            const weekAgo = new Date();
+            weekAgo.setDate(now.getDate() - 6);
+            document.getElementById('export-start-date').value = toLocalDateString(weekAgo);
+            document.getElementById('export-end-date').value = state.selectedDate;
+        }
+
+        function saveEntries() {
+            try {
+                localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(state.entries));
+            } catch (e) {
+                showToast('Opslaan mislukt: opslagruimte vol.', 'error');
+            }
+        }
+
+        function saveLimit() {
+            try {
+                localStorage.setItem(STORAGE_KEYS.LIMIT, String(state.dailyLimit));
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 4. UI NOTIFICATIES (TOAST & CUSTOM CONFIRM MODAL)
+         * ============================================================================
+         */
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-slate-900 text-white border-slate-700',
+                warning: 'bg-amber-600 text-white border-amber-500',
+                error: 'bg-rose-600 text-white border-rose-500'
+            };
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-sm font-medium flex items-center justify-between gap-3 transform transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.success}`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function showConfirmModal(title, message, onConfirm) {
+            const modal = document.getElementById('confirm-modal');
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            const cleanup = () => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                document.getElementById('confirm-ok').onclick = null;
+                document.getElementById('confirm-cancel').onclick = null;
+            };
+
+            document.getElementById('confirm-cancel').onclick = cleanup;
+            document.getElementById('confirm-ok').onclick = () => {
+                cleanup();
+                onConfirm();
+            };
+        }
+
+        /**
+         * ============================================================================
+         * 5. KERNLOGICA: INNAME TOEVOEGEN, VERWIJDEREN & LIMIETCONTROLE
+         * ============================================================================
+         */
+        function getEntriesForDate(dateStr) {
+            return state.entries
+                .filter(entry => entry.timestamp.startsWith(dateStr))
+                .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+        }
+
+        function getTotalForDate(dateStr) {
+            return getEntriesForDate(dateStr).reduce((sum, item) => sum + Number(item.amount), 0);
+        }
+
+        function addIntake(amountMl) {
+            const amount = Math.round(Number(amountMl));
+            if (!amount || amount <= 0 || amount > 10000) {
+                showToast('Voer een geldige hoeveelheid in (1 - 10.000 ml).', 'error');
+                return;
+            }
+
+            const dtInput = document.getElementById('intake-datetime').value;
+            const timestamp = dtInput ? dtInput : toLocalDateTimeInputString(new Date());
+            const entryDate = timestamp.slice(0, 10);
+
+            // Bereken totaal vóór toevoegen om te detecteren of de 100% grens zojuist is bereikt
+            const previousTotal = getTotalForDate(entryDate);
+
+            const newEntry = {
+                id: Date.now().toString(36) + Math.random().toString(36).substring(2, 6),
+                timestamp: timestamp,
+                amount: amount
+            };
+
+            state.entries.push(newEntry);
+            saveEntries();
+
+            // Synchroniseer de bekeken dag met de ingevoerde datum
+            state.selectedDate = entryDate;
+            document.getElementById('view-date-picker').value = entryDate;
+
+            const newTotal = previousTotal + amount;
+            const limit = state.dailyLimit;
+
+            // Audio waarschuwing afspelen zodra 100% wordt bereikt of overschreden
+            if (newTotal >= limit) {
+                playLimitAlarmSound();
+                showToast(`+${amount} ml toegevoegd — Daglimiet bereikt (${newTotal} ml)!`, 'error');
+            } else if (newTotal >= limit * 0.75 && previousTotal < limit * 0.75) {
+                showToast(`+${amount} ml toegevoegd — Let op: 75% van limiet bereikt!`, 'warning');
+            } else {
+                showToast(`+${amount} ml geregistreerd om ${timestamp.slice(11, 16)}`, 'success');
+            }
+
+            // Zet tijdstip klaar op huidige tijd voor de volgende invoer als de invoer vandaag was
+            if (entryDate === toLocalDateString(new Date())) {
+                document.getElementById('intake-datetime').value = toLocalDateTimeInputString(new Date());
+            }
+
+            renderAll();
+        }
+
+        function deleteEntry(id) {
+            state.entries = state.entries.filter(e => e.id !== id);
+            saveEntries();
+            showToast('Inname verwijderd.', 'success');
+            renderAll();
+        }
+
+        /**
+         * ============================================================================
+         * 6. UI RENDERING (VOORTGANG, WAARSCHUWINGEN, LIJST & GRAFIEKEN)
+         * ============================================================================
+         */
+        function renderDashboardStatus() {
+            const dayEntries = getEntriesForDate(state.selectedDate);
+            const total = dayEntries.reduce((sum, e) => sum + e.amount, 0);
+            const limit = state.dailyLimit;
+            const percentage = limit > 0 ? Math.round((total / limit) * 100) : 0;
+            const clampedWidth = Math.min(100, Math.max(0, (total / limit) * 100));
+            const remaining = limit - total;
+
+            // Update getallen
+            document.getElementById('consumed-amount').textContent = total;
+            document.getElementById('limit-display').textContent = limit;
+            document.getElementById('history-limit-label').textContent = `${limit} ml`;
+            document.getElementById('log-total-pill').textContent = `${total} ml`;
+            document.getElementById('entry-count-badge').textContent = `${dayEntries.length} ${dayEntries.length === 1 ? 'keer' : 'keer'}`;
+
+            const statusPill = document.getElementById('status-pill');
+            const progressBar = document.getElementById('progress-bar-fill');
+            const remainingText = document.getElementById('remaining-text');
+            const banner = document.getElementById('limit-alert-banner');
+            const alertIconWrapper = document.getElementById('alert-icon-wrapper');
+            const alertTitle = document.getElementById('alert-title');
+            const alertDesc = document.getElementById('alert-desc');
+            const replayBtn = document.getElementById('replay-alarm-btn');
+
+            statusPill.textContent = `${percentage}% bereikt`;
+            progressBar.style.width = `${clampedWidth}%`;
+
+            // Kleurcodering & Waarschuwingen (<75% Groen, 75%-99% Oranje, >=100% Rood)
+            if (total >= limit) {
+                // >= 100% ROOD
+                statusPill.className = 'px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200';
+                progressBar.className = 'h-full rounded-full bg-rose-600 transition-all duration-500 ease-out';
+
+                const over = total - limit;
+                remainingText.innerHTML = over > 0
+                    ? `Limiet overschreden met <span class="font-bold text-rose-600">${over} ml</span>!`
+                    : `U heeft precies uw maximale daglimiet van <span class="font-bold text-rose-600">${limit} ml</span> bereikt.`;
+
+                banner.className = 'rounded-2xl p-4 border bg-rose-50 border-rose-300 text-rose-950 flex items-center justify-between gap-4 alert-pulse-red';
+                alertIconWrapper.className = 'w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0';
+                alertIconWrapper.innerHTML = `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>`;
+                alertTitle.textContent = 'Limiet bereikt of overschreden!';
+                alertDesc.textContent = `U zit op ${percentage}% (${total} ml van ${limit} ml). Beperk verdere vochtinname volgens uw richtlijn.`;
+                replayBtn.classList.remove('hidden');
+
+            } else if (total >= limit * 0.75) {
+                // 75% - 99% ORANJE
+                statusPill.className = 'px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200';
+                progressBar.className = 'h-full rounded-full bg-amber-500 transition-all duration-500 ease-out';
+                remainingText.innerHTML = `Nog <span class="font-bold text-amber-600">${remaining} ml</span> resterend tot uw daglimiet.`;
+
+                banner.className = 'rounded-2xl p-4 border bg-amber-50 border-amber-300 text-amber-950 flex items-center justify-between gap-4';
+                alertIconWrapper.className = 'w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0';
+                alertIconWrapper.innerHTML = `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`;
+                alertTitle.textContent = 'Let op: 75% van vochtlimiet bereikt';
+                alertDesc.textContent = `U heeft ${total} ml verbruikt (${percentage}%). U heeft nog ${remaining} ml over voor de rest van de dag.`;
+                replayBtn.classList.add('hidden');
+
+            } else {
+                // < 75% GROEN
+                statusPill.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200';
+                progressBar.className = 'h-full rounded-full bg-emerald-500 transition-all duration-500 ease-out';
+                remainingText.innerHTML = `Nog <span class="font-bold text-emerald-600">${remaining} ml</span> resterend tot uw daglimiet.`;
+
+                banner.classList.add('hidden');
+                replayBtn.classList.add('hidden');
+            }
+        }
+
+        function renderIntakeList() {
+            const container = document.getElementById('intake-list-container');
+            const dayEntries = getEntriesForDate(state.selectedDate);
+
+            if (dayEntries.length === 0) {
+                container.innerHTML = `
+                    <div class="h-48 flex flex-col items-center justify-center text-center p-4 border-2 border-dashed border-slate-200 rounded-2xl text-slate-400">
+                        <svg class="w-8 h-8 mb-2 opacity-60" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                        <p class="text-sm font-medium text-slate-500">Nog geen innames op ${formatDutchDate(state.selectedDate)}</p>
+                        <p class="text-xs mt-0.5">Gebruik de snelkeuzes hierboven om te starten.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = dayEntries.map(entry => {
+                const timeStr = entry.timestamp.slice(11, 16);
+                return `
+                    <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 transition group">
+                        <div class="flex items-center gap-3">
+                            <div class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-700 shadow-xs">
+                                ${timeStr}
+                            </div>
+                            <div class="flex items-baseline gap-1">
+                                <span class="text-base font-extrabold text-slate-900">${entry.amount}</span>
+                                <span class="text-xs font-semibold text-slate-500">ml</span>
+                            </div>
+                        </div>
+                        <button onclick="deleteEntry('${entry.id}')" title="Verwijder deze invoer"
+                            class="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                            </svg>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        /**
+         * ============================================================================
+         * 7. GRAFIEKEN (CHART.JS: 24-UURS VERBRUIK + WEEK/MAAND MET LIMIETLIJN)
+         * ============================================================================
+         */
+        function renderHourlyChart() {
+            const ctx = document.getElementById('hourlyChart').getContext('2d');
+            const labels = [];
+            const hourlyData = new Array(24).fill(0);
+            const cumulativeData = new Array(24).fill(0);
+
+            if (state.hourlyMode === 'selected') {
+                document.getElementById('hourly-chart-date-label').textContent =
+                    state.selectedDate === toLocalDateString(new Date()) ? 'vandaag' : formatDutchDate(state.selectedDate);
+
+                for (let h = 0; h < 24; h++) {
+                    labels.push(`${String(h).padStart(2, '0')}:00`);
+                }
+
+                const dayEntries = getEntriesForDate(state.selectedDate);
+                dayEntries.forEach(entry => {
+                    const hour = parseInt(entry.timestamp.slice(11, 13), 10);
+                    if (!isNaN(hour) && hour >= 0 && hour < 24) {
+                        hourlyData[hour] += Number(entry.amount);
+                    }
+                });
+            } else {
+                // Afgelopen 24 uur (rolling 24h tot aan huidige uur)
+                document.getElementById('hourly-chart-date-label').textContent = 'de afgelopen 24 uur';
+                const now = new Date();
+                now.setMinutes(0, 0, 0);
+                const startWindow = new Date(now.getTime() - 23 * 3600 * 1000);
+
+                for (let i = 0; i < 24; i++) {
+                    const slotTime = new Date(startWindow.getTime() + i * 3600 * 1000);
+                    labels.push(`${String(slotTime.getHours()).padStart(2, '0')}:00`);
+                }
+
+                state.entries.forEach(entry => {
+                    const entryTime = new Date(entry.timestamp);
+                    if (!isNaN(entryTime.getTime())) {
+                        const diffHours = Math.floor((entryTime.getTime() - startWindow.getTime()) / (3600 * 1000));
+                        if (diffHours >= 0 && diffHours < 24) {
+                            hourlyData[diffHours] += Number(entry.amount);
+                        }
+                    }
+                });
+            }
+
+            // Cumulatief verloop over de 24 uur berekenen
+            let runningSum = 0;
+            for (let i = 0; i < 24; i++) {
+                runningSum += hourlyData[i];
+                cumulativeData[i] = runningSum;
+            }
+
+            if (hourlyChartInstance) {
+                hourlyChartInstance.destroy();
+            }
+
+            hourlyChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            type: 'bar',
+                            label: 'Inname per uur (ml)',
+                            data: hourlyData,
+                            backgroundColor: 'rgba(2, 132, 199, 0.8)',
+                            hoverBackgroundColor: 'rgba(2, 132, 199, 1)',
+                            borderRadius: 6,
+                            order: 2
+                        },
+                        {
+                            type: 'line',
+                            label: 'Cumulatief verbruik (ml)',
+                            data: cumulativeData,
+                            borderColor: '#0f172a',
+                            backgroundColor: 'rgba(15, 23, 42, 0.08)',
+                            borderWidth: 2,
+                            pointRadius: 2,
+                            pointHoverRadius: 5,
+                            tension: 0.3,
+                            fill: true,
+                            order: 1
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: {
+                                usePointStyle: true,
+                                boxWidth: 8,
+                                font: { family: 'Inter', size: 11, weight: '600' }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            padding: 10,
+                            cornerRadius: 10,
+                            callbacks: {
+                                label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y} ml`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                maxRotation: 0,
+                                autoSkip: true,
+                                maxTicksLimit: 8,
+                                font: { family: 'Inter', size: 11 }
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9' },
+                            ticks: {
+                                font: { family: 'Inter', size: 11 },
+                                callback: (val) => `${val} ml`
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderHistoryChart() {
+            const ctx = document.getElementById('historyChart').getContext('2d');
+            const daysCount = state.historyTab === 'week' ? 7 : 30;
+            const labels = [];
+            const totals = [];
+            const barColors = [];
+
+            const baseDate = new Date();
+            for (let i = daysCount - 1; i >= 0; i--) {
+                const d = new Date(baseDate);
+                d.setDate(baseDate.getDate() - i);
+                const dateStr = toLocalDateString(d);
+                const total = getTotalForDate(dateStr);
+
+                // Korte Nederlandse datumnotatie (bijv. 28-11)
+                const shortLabel = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                labels.push(shortLabel);
+                totals.push(total);
+
+                // Kleur per staaf afhankelijk van limiet
+                if (total >= state.dailyLimit) {
+                    barColors.push('rgba(225, 29, 72, 0.85)'); // Rood >= 100%
+                } else if (total >= state.dailyLimit * 0.75) {
+                    barColors.push('rgba(245, 158, 11, 0.85)'); // Oranje >= 75%
+                } else {
+                    barColors.push('rgba(16, 185, 129, 0.85)'); // Groen < 75%
+                }
+            }
+
+            if (historyChartInstance) {
+                historyChartInstance.destroy();
+            }
+
+            const maxVal = Math.max(...totals, state.dailyLimit * 1.15);
+
+            historyChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'Dagelijks verbruik (ml)',
+                            data: totals,
+                            backgroundColor: barColors,
+                            borderRadius: state.historyTab === 'week' ? 8 : 4,
+                            maxBarThickness: 44
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            padding: 10,
+                            cornerRadius: 10,
+                            callbacks: {
+                                label: (ctx) => {
+                                    const val = ctx.parsed.y;
+                                    const pct = Math.round((val / state.dailyLimit) * 100);
+                                    return `Verbruik: ${val} ml (${pct}% van limiet)`;
+                                }
+                            }
+                        },
+                        annotation: {
+                            annotations: {
+                                limitLine: {
+                                    type: 'line',
+                                    yMin: state.dailyLimit,
+                                    yMax: state.dailyLimit,
+                                    borderColor: '#e11d48',
+                                    borderWidth: 2,
+                                    borderDash: [6, 6],
+                                    label: {
+                                        display: true,
+                                        content: `Daglimiet (${state.dailyLimit} ml)`,
+                                        position: 'end',
+                                        backgroundColor: '#e11d48',
+                                        color: '#ffffff',
+                                        font: { family: 'Inter', size: 11, weight: 'bold' },
+                                        padding: 4,
+                                        borderRadius: 6
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                font: { family: 'Inter', size: 11 }
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            suggestedMax: maxVal,
+                            grid: { color: '#f1f5f9' },
+                            ticks: {
+                                font: { family: 'Inter', size: 11 },
+                                callback: (val) => `${val} ml`
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderAll() {
+            renderDashboardStatus();
+            renderIntakeList();
+            renderHourlyChart();
+            renderHistoryChart();
+            updateBackupUIStats();
+        }
+
+        /**
+         * ============================================================================
+         * 8. EXPORT FUNCTIES (EXCEL .XLSX & PDF .PDF)
+         * ============================================================================
+         */
+// ... existing code ... -->
+            state.entries = generated;
+            saveEntries();
+            state.selectedDate = toLocalDateString(now);
+            document.getElementById('view-date-picker').value = state.selectedDate;
+            renderAll();
+            showToast('30 dagen aan demo-gegevens geladen!', 'success');
+        }
+
+        /**
+         * ============================================================================
+         * 9B. BACK-UP & OVERZETTEN NAAR TABLET OF ANDERE TELEFOON
+         * ============================================================================
+         */
+        function updateBackupUIStats() {
+            const badge = document.getElementById('backup-stats-badge');
+            const limitPreview = document.getElementById('backup-limit-preview');
+            if (badge) {
+                badge.textContent = `${state.entries.length} ${state.entries.length === 1 ? 'meting' : 'metingen'} klaar voor back-up`;
+            }
+            if (limitPreview) {
+                limitPreview.textContent = `${state.dailyLimit} ml`;
+            }
+        }
+
+        function createBackupPayload() {
+            return {
+                app: 'VochtMonitor',
+                version: 1,
+                exportedAt: new Date().toISOString(),
+                dailyLimit: state.dailyLimit,
+                entries: state.entries.map(e => ({
+                    id: e.id,
+                    timestamp: e.timestamp,
+                    amount: Number(e.amount)
+                }))
+            };
+        }
+
+        function getBackupFileName() {
+            const today = toLocalDateString(new Date());
+            return `vocht-monitor-backup-${today}.json`;
+        }
+
+        function downloadBackupJson() {
+            try {
+                const payload = createBackupPayload();
+                const jsonString = JSON.stringify(payload, null, 2);
+                const blob = new Blob([jsonString], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = getBackupFileName();
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                showToast('Back-upbestand (.json) gedownload!', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Downloaden van back-upbestand mislukt.', 'error');
+            }
+        }
+
+        async function shareBackupToDevice() {
+            try {
+                const payload = createBackupPayload();
+                const jsonString = JSON.stringify(payload, null, 2);
+                const fileName = getBackupFileName();
+                const file = new File([jsonString], fileName, { type: 'application/json' });
+
+                if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+                    await navigator.share({
+                        title: 'Vocht Monitor Back-up',
+                        text: `Vocht Monitor back-up (${state.entries.length} metingen, daglimiet ${state.dailyLimit} ml). Open dit bestand in de Vocht Monitor app op uw andere apparaat.`,
+                        files: [file]
+                    });
+                    showToast('Back-up succesvol gedeeld!', 'success');
+                } else {
+                    // Fallback als browser geen file-sharing ondersteunt (bijv. desktop browsers)
+                    downloadBackupJson();
+                    showToast('Direct delen wordt niet ondersteund door deze browser; bestand is gedownload.', 'warning');
+                }
+            } catch (err) {
+                // Negeer als gebruiker zelf het deelvenster annuleert (AbortError)
+                if (err && err.name !== 'AbortError') {
+                    console.warn('Delen mislukt, fallback naar download:', err);
+                    downloadBackupJson();
+                }
+            }
+        }
+
+        function encodeTransferCode() {
+            try {
+                // Compact formaat om de tekstcode zo kort mogelijk te houden
+                const compactData = {
+                    v: 1,
+                    l: state.dailyLimit,
+                    e: state.entries.map(item => [item.timestamp, Number(item.amount)])
+                };
+                const jsonStr = JSON.stringify(compactData);
+                // UTF-8 veilig naar Base64
+                const bytes = new TextEncoder().encode(jsonStr);
+                let binary = '';
+                for (let i = 0; i < bytes.length; i++) {
+                    binary += String.fromCharCode(bytes[i]);
+                }
+                return 'VM1:' + btoa(binary);
+            } catch (err) {
+                console.error(err);
+                return null;
+            }
+        }
+
+        function decodeTransferCode(rawCode) {
+            const trimmed = rawCode.trim();
+            if (!trimmed.startsWith('VM1:')) {
+                throw new Error('Ongeldige overzetcode. De code moet beginnen met "VM1:".');
+            }
+            const base64Part = trimmed.slice(4);
+            const binary = atob(base64Part);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            const jsonStr = new TextDecoder().decode(bytes);
+            const parsed = JSON.parse(jsonStr);
+
+            if (!parsed || typeof parsed.l !== 'number' || !Array.isArray(parsed.e)) {
+                throw new Error('De overzetcode is beschadigd of incompleet.');
+            }
+
+            return {
+                dailyLimit: parsed.l,
+                entries: parsed.e.map((tuple, idx) => ({
+                    id: 'imp_' + Date.now().toString(36) + '_' + idx + '_' + Math.random().toString(36).substring(2, 5),
+                    timestamp: String(tuple[0]),
+                    amount: Number(tuple[1])
+                }))
+            };
+        }
+
+        function copyTransferCodeToClipboard() {
+            const code = encodeTransferCode();
+            if (!code) {
+                showToast('Kon geen overzetcode genereren.', 'error');
+                return;
+            }
+
+            // Gebruik een tijdelijk tekstveld + execCommand('copy') voor maximale compatibiliteit (ook in iFrames/mobiel)
+            const tempInput = document.createElement('textarea');
+            tempInput.value = code;
+            tempInput.style.position = 'fixed';
+            tempInput.style.opacity = '0';
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            tempInput.setSelectionRange(0, 99999);
+
+            let copied = false;
+            try {
+                copied = document.execCommand('copy');
+            } catch (e) {
+                copied = false;
+            }
+            document.body.removeChild(tempInput);
+
+            if (copied) {
+                showToast(`Overzetcode gekopieerd (${state.entries.length} metingen)! Plak deze op uw andere apparaat.`, 'success');
+            } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(code)
+                    .then(() => showToast(`Overzetcode gekopieerd (${state.entries.length} metingen)!`, 'success'))
+                    .catch(() => showToast('Kopiëren naar klembord mislukt.', 'error'));
+            } else {
+                showToast('Kopiëren naar klembord niet ondersteund op dit apparaat.', 'error');
+            }
+        }
+
+        function processImportedData(importedPayload) {
+            // Valideer structuur (ondersteunt zowel volledig JSON bestand als gedecodeerde VM1-code)
+            if (!importedPayload || !Array.isArray(importedPayload.entries)) {
+                showToast('Ongeldig back-upformaat: geen metingen gevonden.', 'error');
+                return;
+            }
+
+            const validEntries = importedPayload.entries.filter(item =>
+                item &&
+                typeof item.timestamp === 'string' &&
+                /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(item.timestamp) &&
+                !isNaN(Number(item.amount)) &&
+                Number(item.amount) > 0
+            ).map((item, idx) => ({
+                id: item.id || ('imp_' + Date.now().toString(36) + '_' + idx),
+                timestamp: item.timestamp.slice(0, 16),
+                amount: Math.round(Number(item.amount))
+            }));
+
+            const importedLimit = (!isNaN(Number(importedPayload.dailyLimit)) && Number(importedPayload.dailyLimit) >= 100)
+                ? Math.round(Number(importedPayload.dailyLimit))
+                : state.dailyLimit;
+
+            const selectedMode = document.querySelector('input[name="import-mode"]:checked')?.value || 'merge';
+
+            const executeImport = () => {
+                if (selectedMode === 'overwrite') {
+                    state.entries = validEntries;
+                    state.dailyLimit = importedLimit;
+                    document.getElementById('daily-limit-input').value = state.dailyLimit;
+                    saveEntries();
+                    saveLimit();
+                    renderAll();
+                    showToast(`Back-up hersteld: ${validEntries.length} metingen en daglimiet (${importedLimit} ml) overgenomen.`, 'success');
+                } else {
+                    // Samenvoegen & dubbele voorkomen op basis van timestamp + hoeveelheid
+                    const existingSignatures = new Set(
+                        state.entries.map(e => `${e.timestamp}|${e.amount}`)
+                    );
+
+                    let addedCount = 0;
+                    validEntries.forEach(item => {
+                        const sig = `${item.timestamp}|${item.amount}`;
+                        if (!existingSignatures.has(sig)) {
+                            state.entries.push(item);
+                            existingSignatures.add(sig);
+                            addedCount++;
+                        }
+                    });
+
+                    // Neem ook de daglimiet over als er nog geen eigen metingen waren, of vraag/update subtiel
+                    if (state.entries.length === addedCount && importedLimit !== state.dailyLimit) {
+                        state.dailyLimit = importedLimit;
+                        document.getElementById('daily-limit-input').value = state.dailyLimit;
+                        saveLimit();
+                    }
+
+                    saveEntries();
+                    renderAll();
+                    const skipped = validEntries.length - addedCount;
+                    showToast(
+                        `Samenvoegen voltooid: ${addedCount} nieuwe ${addedCount === 1 ? 'meting' : 'metingen'} toegevoegd${skipped > 0 ? ` (${skipped} dubbele overgeslagen)` : ''}.`,
+                        'success'
+                    );
+                }
+            };
+
+            if (selectedMode === 'overwrite' && state.entries.length > 0) {
+                showConfirmModal(
+                    'Huidige gegevens overschrijven?',
+                    `U staat op het punt uw huidige ${state.entries.length} metingen te vervangen door ${validEntries.length} metingen uit de back-up (daglimiet: ${importedLimit} ml). Doorgaan?`,
+                    executeImport
+                );
+            } else {
+                executeImport();
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 10. EVENT LISTENERS KOPPELEN
+         * ============================================================================
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            renderAll();
+
+            // Snelkeuze knoppen (50, 100, 130, 150, 200, 330 ml)
+            document.querySelectorAll('.quick-add-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const ml = Number(btn.getAttribute('data-ml'));
+                    addIntake(ml);
+                });
+            });
+
+            // Custom hoeveelheid formulier
+            document.getElementById('custom-amount-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const input = document.getElementById('custom-ml-input');
+                addIntake(input.value);
+                input.value = '';
+            });
+
+            // Daglimiet aanpassen
+            document.getElementById('daily-limit-input').addEventListener('change', (e) => {
+                const val = Math.max(100, Math.min(10000, Number(e.target.value) || 1500));
+                e.target.value = val;
+                state.dailyLimit = val;
+                saveLimit();
+                renderAll();
+                showToast(`Daglimiet aangepast naar ${val} ml`, 'success');
+            });
+
+            // Test geluid & herhaal alarm knop
+            document.getElementById('test-audio-btn').addEventListener('click', () => {
+                playLimitAlarmSound();
+                showToast('Alarmsignaal afgespeeld.', 'success');
+            });
+            document.getElementById('replay-alarm-btn').addEventListener('click', playLimitAlarmSound);
+
+            // Tijdstip op "Nu" zetten
+            document.getElementById('reset-now-btn').addEventListener('click', () => {
+                document.getElementById('intake-datetime').value = toLocalDateTimeInputString(new Date());
+            });
+
+            // Bekeken dag wisselen
+            document.getElementById('view-date-picker').addEventListener('change', (e) => {
+                if (e.target.value) {
+                    state.selectedDate = e.target.value;
+                    // Zet invoertijdstip mee naar die dag (met huidige tijd)
+                    const currentTime = toLocalDateTimeInputString(new Date()).slice(11, 16);
+                    document.getElementById('intake-datetime').value = `${state.selectedDate}T${currentTime}`;
+                    renderAll();
+                }
+            });
+
+            document.getElementById('jump-today-btn').addEventListener('click', () => {
+                const now = new Date();
+                state.selectedDate = toLocalDateString(now);
+                document.getElementById('view-date-picker').value = state.selectedDate;
+                document.getElementById('intake-datetime').value = toLocalDateTimeInputString(now);
+                renderAll();
+            });
+
+            // 24-uurs grafiek modus wisselen
+            const btnSelectedDay = document.getElementById('mode-selected-day');
+            const btnRolling24h = document.getElementById('mode-rolling-24h');
+
+            btnSelectedDay.addEventListener('click', () => {
+                state.hourlyMode = 'selected';
+                btnSelectedDay.className = 'px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition';
+                btnRolling24h.className = 'px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition';
+                renderHourlyChart();
+            });
+
+            btnRolling24h.addEventListener('click', () => {
+                state.hourlyMode = 'rolling24';
+                btnRolling24h.className = 'px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition';
+                btnSelectedDay.className = 'px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition';
+                renderHourlyChart();
+            });
+
+            // Week / Maand tabbladen
+            const tabWeek = document.getElementById('tab-week');
+            const tabMonth = document.getElementById('tab-month');
+
+            tabWeek.addEventListener('click', () => {
+                state.historyTab = 'week';
+                tabWeek.className = 'px-4 py-2 rounded-lg bg-white text-slate-900 shadow-sm transition';
+                tabMonth.className = 'px-4 py-2 rounded-lg text-slate-600 hover:text-slate-900 transition';
+                renderHistoryChart();
+            });
+
+            tabMonth.addEventListener('click', () => {
+                state.historyTab = 'month';
+                tabMonth.className = 'px-4 py-2 rounded-lg bg-white text-slate-900 shadow-sm transition';
+                tabWeek.className = 'px-4 py-2 rounded-lg text-slate-600 hover:text-slate-900 transition';
+                renderHistoryChart();
+            });
+
+            // Export knoppen
+            document.getElementById('export-excel-btn').addEventListener('click', exportToExcel);
+            document.getElementById('export-pdf-btn').addEventListener('click', exportToPDF);
+
+            // Demo data & Alles wissen
+            document.getElementById('load-demo-btn').addEventListener('click', () => {
+                if (state.entries.length > 0) {
+                    showConfirmModal(
+                        'Demo-gegevens laden',
+                        'Uw huidige gegevens worden vervangen door 30 dagen aan testgegevens. Doorgaan?',
+                        loadDemoData
+                    );
+                } else {
+                    loadDemoData();
+                }
+            });
+
+            document.getElementById('clear-data-btn').addEventListener('click', () => {
+                showConfirmModal(
+                    'Alle gegevens wissen',
+                    'Weet u zeker dat u alle opgeslagen vochtinnames permanent wilt verwijderen?',
+                    () => {
+                        state.entries = [];
+                        saveEntries();
+                        renderAll();
+                        showToast('Alle gegevens zijn gewist.', 'success');
+                    }
+                );
+            });
+
+            // Overzetten naar tablet / telefoon listeners
+            document.getElementById('share-device-btn').addEventListener('click', shareBackupToDevice);
+            document.getElementById('download-json-btn').addEventListener('click', downloadBackupJson);
+            document.getElementById('copy-transfer-code-btn').addEventListener('click', copyTransferCodeToClipboard);
+
+            // Importeren via JSON bestand
+            document.getElementById('import-json-file').addEventListener('change', (e) => {
+                const file = e.target.files && e.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    try {
+                        const parsed = JSON.parse(event.target.result);
+                        processImportedData(parsed);
+                    } catch (err) {
+                        showToast('Kan het gekozen bestand niet lezen. Controleer of het een geldig .json back-upbestand is.', 'error');
+                    } finally {
+                        e.target.value = ''; // Reset input zodat hetzelfde bestand opnieuw gekozen kan worden
+                    }
+                };
+                reader.onerror = () => {
+                    showToast('Fout bij het openen van het bestand.', 'error');
+                    e.target.value = '';
+                };
+                reader.readAsText(file);
+            });
+
+            // Importeren via geplakte overzetcode
+            document.getElementById('import-code-btn').addEventListener('click', () => {
+                const codeInput = document.getElementById('import-code-input');
+                const rawVal = codeInput.value;
+                if (!rawVal || !rawVal.trim()) {
+                    showToast('Plak eerst een overzetcode in het invoerveld.', 'warning');
+                    return;
+                }
+
+                try {
+                    const decoded = decodeTransferCode(rawVal);
+                    processImportedData(decoded);
+                    codeInput.value = '';
+                } catch (err) {
+                    showToast(err.message || 'Ongeldige overzetcode.', 'error');
+                }
+            });
+        });
+    </script>
+</body>
+</html>
+```
